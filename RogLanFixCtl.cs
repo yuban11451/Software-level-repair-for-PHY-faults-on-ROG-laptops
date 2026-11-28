@@ -70,7 +70,7 @@ namespace RogLanFixCtl
             Controls.Add(title);
 
             Label sub = new Label();
-            sub.Text = "L2 重协商 → L3 设备级复位 · Wi-Fi 连接时暂停 · 断开后 1s 判定";
+            sub.Text = "L2 重协商 → L3 设备级复位 · 掉线或降速立即修复";
             sub.ForeColor = Color.Gray;
             sub.Location = new Point(18, 46);
             sub.Size = new Size(480, 22);
@@ -254,7 +254,7 @@ namespace RogLanFixCtl
         {
             serviceValue.Text = svc;
             serviceValue.ForeColor = svc == "运行中" ? Color.FromArgb(0, 128, 0) : Color.Gray;
-            modeValue.Text = svc == "运行中" ? "看门狗自动（Wi-Fi 连接时暂停；断开后 断链 1s → L2 → L3）" : "手动（服务未运行）";
+            modeValue.Text = svc == "运行中" ? "看门狗自动（掉线或降速 → L2 → L3；Wi-Fi 连接只暂停掉线修复）" : "手动（服务未运行）";
             bool? auto = GetServiceAutoStart();
             if (auto.HasValue)
             {

@@ -310,8 +310,17 @@ namespace RogLanFix
             Nic nic = GetNic();
             if (nic == null) { Log("watchdog: no adapter"); return 2; }
             if (!nic.Enabled) { Log("watchdog: adapter disabled; skip"); return 0; }
-            if (nic.LinkUp) return 0;
-
+            bool restored = RestoreAuto(nic);
+            if (restored && WaitLink(4))
+            {
+                Nic after = GetNic();
+                if (after != null && after.LinkUp && after.Speed >= 900000000L)
+                {
+                    EnsureLease(nic);
+                    Log("watchdog: recovered via Auto restore");
+                    return 0;
+                }
+            }
             RestoreAuto(nic);
             bool l2 = StepL2(nic);
             l2Failed = !l2;
@@ -415,7 +424,7 @@ if ($w -and [string]$w.State -eq 'Off') {
             return "'" + value.Replace("'", "''") + "'";
         }
 
-        private static void RestoreAuto(Nic nic)
+        private static bool RestoreAuto(Nic nic)
         {
             try
             {
@@ -424,9 +433,10 @@ if ($w -and [string]$w.State -eq 'Off') {
                     "$p = Get-NetAdapterAdvancedProperty -Name $n.Name -RegistryKeyword '*SpeedDuplex' -ErrorAction SilentlyContinue;" +
                     "if ($p -and ($p.RegistryValue -join '') -ne '0') { Set-NetAdapterAdvancedProperty -Name $n.Name -RegistryKeyword '*SpeedDuplex' -RegistryValue 0; 'restored' }",
                     30);
-                if (outp.Trim().Length > 0) { Log("restore-auto: " + OneLine(outp)); Console.WriteLine("已还原 *SpeedDuplex=Auto"); }
+                if (outp.Trim().Length > 0) { Log("restore-auto: " + OneLine(outp)); Console.WriteLine("已还原 *SpeedDuplex=Auto"); return true; }
             }
             catch (Exception ex) { Log("restore-auto exception: " + ex.Message); }
+            return false;
         }
 
         // ---------------- diagnose ----------------
@@ -971,7 +981,8 @@ if ($w -and [string]$w.State -eq 'Off') {
             try
             {
                 Program.Nic nic = Program.GetNic();
-                if (nic == null || nic.LinkUp)
+                bool degraded = nic != null && nic.LinkUp && nic.Speed > 0 && nic.Speed < 900000000L;
+                if (nic == null || (nic.LinkUp && !degraded))
                 {
                     downSince = null;
                     if (bootCheck) Program.Log(nic == null ? "boot check: no adapter" : "boot check: link up");
@@ -979,7 +990,7 @@ if ($w -and [string]$w.State -eq 'Off') {
                 }
 
                 bool wifi = Program.WifiConnected;
-                if (wifi)
+                if (wifi && !degraded)
                 {
                     downSince = null;
                     if (!wifiPaused)
@@ -995,15 +1006,16 @@ if ($w -and [string]$w.State -eq 'Off') {
                     wifiPaused = false;
                 }
 
-                if (downSince == null)
+                if (degraded)
                 {
-                    downSince = DateTime.UtcNow;
-                    Program.Log(bootCheck ? "watchdog: link down (boot check)" : "watchdog: link down, debounce 1s");
-                    if (!bootCheck) return;
+                    Program.Log("watchdog: link degraded (" + nic.Speed + " bps), repairing");
                 }
-
+                else if (downSince == null)
+                {
+                    Program.Log("watchdog: link down, repairing now");
+                }
+                if (downSince == null) downSince = DateTime.UtcNow;
                 int downSeconds = (int)(DateTime.UtcNow - downSince.Value).TotalSeconds;
-                if (!bootCheck && downSeconds < 1) return;
 
                 lastAttempt = DateTime.UtcNow;
                 using (Mutex repairLock = new Mutex(false, @"Global\RogLanFixRepair"))
