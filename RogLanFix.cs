@@ -179,7 +179,7 @@ namespace RogLanFix
                 // force 100Mbps Full, then back to Auto; each write restarts the adapter
                 string script =
                     "$ErrorActionPreference='Stop';" +
-                    "$n = Get-NetAdapter -InterfaceIndex " + nic.Index + ";" +
+                    "$n = Get-NetAdapter -Name " + PsQuote(nic.Alias) + ";" +
                     "Set-NetAdapterAdvancedProperty -Name $n.Name -RegistryKeyword '*SpeedDuplex' -RegistryValue 4;" +
                     "Start-Sleep -Milliseconds 300;" +
                     "Set-NetAdapterAdvancedProperty -Name $n.Name -RegistryKeyword '*SpeedDuplex' -RegistryValue 0;";
@@ -190,7 +190,24 @@ namespace RogLanFix
             {
                 Log("L2 exception: " + ex.Message);
             }
-            bool ok = WaitLink(5);
+            bool ok = WaitLink(8);
+            if (ok)
+            {
+                try
+                {
+                    Nic now = GetNic();
+                    if (now != null && now.LinkUp && now.Speed > 0 && now.Speed < 1000000000L)
+                    {
+                        Log("L2 speed " + now.Speed + " bps, re-applying Auto");
+                        RunPs(
+                            "$n = Get-NetAdapter -Name " + PsQuote(nic.Alias) + ";" +
+                            "Set-NetAdapterAdvancedProperty -Name $n.Name -RegistryKeyword '*SpeedDuplex' -RegistryValue 0;",
+                            20);
+                        ok = WaitLink(5);
+                    }
+                }
+                catch (Exception ex) { Log("L2 speed check: " + ex.Message); }
+            }
             Login("L2 " + (ok ? "SUCCESS" : "FAIL"));
             return ok;
         }
@@ -414,12 +431,18 @@ if ($w -and [string]$w.State -eq 'Off') {
             return false;
         }
 
+        private static string PsQuote(string value)
+        {
+            if (value == null) return "''";
+            return "'" + value.Replace("'", "''") + "'";
+        }
+
         private static void RestoreAuto(Nic nic)
         {
             try
             {
                 string outp = RunPs(
-                    "$n = Get-NetAdapter -InterfaceIndex " + nic.Index + ";" +
+                    "$n = Get-NetAdapter -Name " + PsQuote(nic.Alias) + ";" +
                     "$p = Get-NetAdapterAdvancedProperty -Name $n.Name -RegistryKeyword '*SpeedDuplex' -ErrorAction SilentlyContinue;" +
                     "if ($p -and ($p.RegistryValue -join '') -ne '0') { Set-NetAdapterAdvancedProperty -Name $n.Name -RegistryKeyword '*SpeedDuplex' -RegistryValue 0; 'restored' }",
                     30);
@@ -834,7 +857,7 @@ if ($w -and [string]$w.State -eq 'Off') {
             {
                 Nic n = GetNic();
                 if (n == null) return "";
-                return OneLine(RunPs("Get-NetIPAddress -InterfaceIndex " + n.Index + " -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object { $_.IPAddress + '(' + $_.AddressState + ')' }", 20000));
+                return OneLine(RunPs("Get-NetIPAddress -InterfaceAlias " + PsQuote(n.Alias) + " -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object { $_.IPAddress + '(' + $_.AddressState + ')' }", 20000));
             }
             catch { return ""; }
         }
