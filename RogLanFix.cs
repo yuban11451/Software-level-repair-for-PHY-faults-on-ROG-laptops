@@ -104,7 +104,7 @@ namespace RogLanFix
 
         private static void Usage()
         {
-            Console.WriteLine("RogLanFix v1.0.0  (ROG 网口故障软件缓解，非硬件修复)");
+            Console.WriteLine("RogLanFix v1.1.0  (ROG 网口故障软件缓解，非硬件修复)");
             Console.WriteLine();
             Console.WriteLine("  --fix              检测并执行修复阶梯（链路正常时不做任何事）");
             Console.WriteLine("  --fix --force      链路正常也执行（会短暂断网，用于验证）");
@@ -596,11 +596,14 @@ if ($w -and [string]$w.State -eq 'Off') {
             public string SpeedText { get { return Speed <= 0 ? "0 bps" : (Speed >= 1000000000L ? (Speed / 1000000000.0).ToString("0.##") + " Gbps" : (Speed / 1000000).ToString("0") + " Mbps"); } }
         }
 
+        internal static volatile bool WifiConnected;
+
         internal static Nic GetNic()
         {
             using (ManagementObjectSearcher s = new ManagementObjectSearcher(
                 "SELECT Index,Description,NetConnectionID,NetEnabled,PNPDeviceID,NetConnectionStatus,Speed FROM Win32_NetworkAdapter WHERE PhysicalAdapter=TRUE"))
             {
+                WifiConnected = false;
                 Nic best = null;
                 foreach (ManagementObject o in s.Get())
                 {
@@ -609,7 +612,12 @@ if ($w -and [string]$w.State -eq 'Off') {
                     if (pnp.IndexOf("PCI", StringComparison.OrdinalIgnoreCase) != 0) continue;
                     if (desc.IndexOf("Wi-Fi", StringComparison.OrdinalIgnoreCase) >= 0 ||
                         desc.IndexOf("Wireless", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        desc.IndexOf("WLAN", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                        desc.IndexOf("WLAN", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        int ws = o["NetConnectionStatus"] == null ? 0 : Convert.ToInt32(o["NetConnectionStatus"]);
+                        if (ws == 2) WifiConnected = true;
+                        continue;
+                    }
                     Nic n = new Nic();
                     n.Index = Convert.ToInt32(o["Index"]);
                     n.Description = desc;
@@ -623,8 +631,8 @@ if ($w -and [string]$w.State -eq 'Off') {
                     n.Enabled = !(cm == 22 || n.NetStatus == 5);
                     try { n.Speed = Convert.ToInt64(o["Speed"] ?? 0); } catch { n.Speed = 0; }
                     if (n.Speed < 0 || n.Speed > 1000000000000L) n.Speed = 0;
-                    if (desc.IndexOf("Realtek", StringComparison.OrdinalIgnoreCase) >= 0) { best = n; break; }
-                    if (best == null) best = n;
+                    if (desc.IndexOf("Realtek", StringComparison.OrdinalIgnoreCase) >= 0) best = n;
+                    else if (best == null) best = n;
                 }
                 return best;
             }
@@ -938,6 +946,7 @@ if ($w -and [string]$w.State -eq 'Off') {
 
         private DateTime? downSince;
         private bool bootEpoch = true;
+        private bool wifiPaused;
 
         private void TryRepair(ref DateTime lastAttempt, bool bootCheck)
         {
@@ -947,9 +956,26 @@ if ($w -and [string]$w.State -eq 'Off') {
                 if (nic == null || nic.LinkUp)
                 {
                     downSince = null;
+                    wifiPaused = false;
                     if (nic != null && nic.LinkUp) bootEpoch = false;
                     if (bootCheck) Program.Log(nic == null ? "boot check: no adapter" : "boot check: link up");
                     return;
+                }
+
+                if (Program.WifiConnected)
+                {
+                    downSince = null;
+                    if (!wifiPaused)
+                    {
+                        Program.Log("watchdog: Wi-Fi connected, repair paused");
+                        wifiPaused = true;
+                    }
+                    return;
+                }
+                if (wifiPaused)
+                {
+                    Program.Log("watchdog: Wi-Fi disconnected, watchdog active");
+                    wifiPaused = false;
                 }
 
                 if (downSince == null)
