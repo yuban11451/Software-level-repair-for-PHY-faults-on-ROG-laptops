@@ -104,7 +104,7 @@ namespace RogLanFix
 
         private static void Usage()
         {
-            Console.WriteLine("RogLanFix 1.0  (ROG 网口故障软件缓解，非硬件修复)");
+            Console.WriteLine("RogLanFix v1.0.0  (ROG 网口故障软件缓解，非硬件修复)");
             Console.WriteLine();
             Console.WriteLine("  --fix              检测并执行修复阶梯（链路正常时不做任何事）");
             Console.WriteLine("  --fix --force      链路正常也执行（会短暂断网，用于验证）");

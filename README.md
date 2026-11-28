@@ -1,5 +1,7 @@
 # ROG 网口修复（RogLanFix）
 
+**当前版本：v1.0.0**
+
 > **这是软件缓解，不是硬件修复；不保证在你的机器上有效。**
 > 本工具只能在软件层“阻止进入坏状态”或“触发 PHY 重新初始化”，不能修复 PHY、供电或 EC 层的硬件缺陷。
 > 不联网、不上传日志、不收集遥测。
@@ -49,6 +51,18 @@
 - 日志：`%ProgramData%\RogLanFix\logs\`，按天滚动；
 - 修复过程有全局互斥（`Global\RogLanFixRepair`），手动与托盘不会并发。
 
+## 安装
+
+运行 `RogLanFixSetup.exe`，点「安装」：
+
+- 复制到 `C:\Program Files\RogLanFix`；
+- 注册服务 `RogLanFixSvc`（自动启动）与托盘登录任务；
+- 创建开始菜单快捷方式（控制台 / 卸载）；
+- 在「设置 → 应用 → 已安装的应用」中登记。
+
+卸载：设置 → 应用 → RogLanFix → 卸载，或运行
+`"C:\Program Files\RogLanFix\RogLanFixSetup.exe" /uninstall`。
+
 ## 构建
 
 需要 .NET Framework 4.x（系统自带 `csc.exe`），无需 Visual Studio、无需联网：
@@ -57,7 +71,7 @@
 build.bat
 ```
 
-生成 `RogLanFix.exe`、`RogLanFixCtl.exe`、`RogLanFixTray.exe`。
+生成 `RogLanFix.exe`、`RogLanFixCtl.exe`、`RogLanFixTray.exe`、`RogLanFixSetup.exe`。
 
 ## 回滚
 

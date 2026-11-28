@@ -148,7 +148,8 @@ ROG 笔记本通病：启动 Windows 后网口不工作，拔掉所有连接设�
 
 ## 7. 交付形态
 
-**`RogLanFix.exe`**：C# / .NET Framework 4.8 / win-x64 / 单文件 / 管理员 manifest（`requireAdministrator`）/ 无安装器 / 无外部脚本 / 无网络访问。
+**`RogLanFix.exe`**：C# / .NET Framework 4.8 / win-x64 / 单文件 / 管理员 manifest（`requireAdministrator`）/ 无外部脚本 / 无网络访问。
+**`RogLanFixSetup.exe`**：v1.0.0 安装器（管理员 manifest），复制到 `%ProgramFiles%\RogLanFix`、注册服务/托盘、创建开始菜单快捷方式、写入「应用和功能」卸载项。
 
 | 子命令 | 作用 |
 |---|---|
@@ -273,3 +274,4 @@ ROG 笔记本通病：启动 Windows 后网口不工作，拔掉所有连接设�
 | 2026-11-27 | E35 重启后同样故障（3/3）；事件日志反推排除（`rt640x64` 无 manifest、`e1dexpress` 不存在、`NDIS/Operational` 未启用） |
 | 2026-11-28 | E36 NDIS/Diagnostic 记录驱动层媒体断开（10105）与复位后恢复（10104）；通道默认关闭、需显式开启 |
 | 2026-11-28 | E37 热插拔故障复现（第 3 次插回无 10104）；`--fix` 的 L3 复位后恢复 10104 |
+| 2026-11-28 | **v1.0.0**：程序集/命令行版本 1.0.0；新增 `RogLanFixSetup.exe` 安装器（Program Files、服务/托盘、开始菜单、应用和功能） |
