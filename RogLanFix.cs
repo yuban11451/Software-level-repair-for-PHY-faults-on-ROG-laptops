@@ -104,7 +104,7 @@ namespace RogLanFix
 
         private static void Usage()
         {
-            Console.WriteLine("RogLanFix v1.2.2  (ROG 网口故障软件缓解，非硬件修复)");
+            Console.WriteLine("RogLanFix v1.2.3  (ROG 网口故障软件缓解，非硬件修复)");
             Console.WriteLine();
             Console.WriteLine("  --fix              检测并执行修复阶梯（链路正常时不做任何事）");
             Console.WriteLine("  --fix --force      链路正常也执行（会短暂断网，用于验证）");
@@ -287,8 +287,9 @@ namespace RogLanFix
             return 1;
         }
 
-        internal static int FixWatchdog(bool preferL3)
+        internal static int FixWatchdog(bool preferL3, out bool l2Failed)
         {
+            l2Failed = false;
             Nic nic = GetNic();
             if (nic == null) { Log("watchdog: no adapter"); return 2; }
             if (!nic.Enabled) { Log("watchdog: adapter disabled; skip"); return 0; }
@@ -298,22 +299,25 @@ namespace RogLanFix
             bool ok;
             if (preferL3)
             {
-                Log("watchdog: L3 first (boot fault)");
+                Log("watchdog: L3 first (boot/hard fault)");
                 ok = StepL3(nic);
                 if (!ok)
                 {
                     Log("watchdog: L3 failed, trying L2");
                     ok = StepL2(nic);
+                    l2Failed = !ok;
                 }
             }
             else
             {
-                ok = StepL2(nic);
-                if (!ok)
+                bool l2 = StepL2(nic);
+                l2Failed = !l2;
+                if (!l2)
                 {
                     Log("watchdog: L2 failed, escalating to L3");
                     ok = StepL3(nic);
                 }
+                else ok = true;
             }
             RestoreAuto(nic);
             if (ok)
@@ -947,6 +951,7 @@ if ($w -and [string]$w.State -eq 'Off') {
         private DateTime? downSince;
         private bool bootEpoch = true;
         private bool wifiPaused;
+        private int l2FailStreak;
 
         private void TryRepair(ref DateTime lastAttempt, bool bootCheck)
         {
@@ -957,6 +962,7 @@ if ($w -and [string]$w.State -eq 'Off') {
                 {
                     downSince = null;
                     wifiPaused = false;
+                    l2FailStreak = 0;
                     if (nic != null && nic.LinkUp) bootEpoch = false;
                     if (bootCheck) Program.Log(nic == null ? "boot check: no adapter" : "boot check: link up");
                     return;
@@ -998,8 +1004,11 @@ if ($w -and [string]$w.State -eq 'Off') {
                     }
                     try
                     {
-                        Program.Log("watchdog: repair (down " + downSeconds + "s) " + (bootEpoch ? "L3 then L2" : "L2 then L3"));
-                        int rc = Program.FixWatchdog(bootEpoch);
+                        bool preferL3 = bootEpoch || l2FailStreak >= 2;
+                        Program.Log("watchdog: repair (down " + downSeconds + "s) " + (preferL3 ? "L3 then L2" : "L2 then L3"));
+                        bool l2Failed;
+                        int rc = Program.FixWatchdog(preferL3, out l2Failed);
+                        if (l2Failed) l2FailStreak++; else l2FailStreak = 0;
                         Program.Log("watchdog: rc=" + rc);
                     }
                     finally { repairLock.ReleaseMutex(); }

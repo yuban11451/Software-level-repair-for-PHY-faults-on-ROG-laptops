@@ -384,7 +384,8 @@ namespace RogLanFixCtl
                 catch (Exception ex) { result = ex.Message; }
 
                 string summary = "完成";
-                if (result.IndexOf("成功", StringComparison.Ordinal) >= 0) summary = "成功";
+                if (result.IndexOf("已有修复在进行", StringComparison.Ordinal) >= 0) summary = "已有修复在进行";
+                else if (result.IndexOf("成功", StringComparison.Ordinal) >= 0) summary = "成功";
                 else if (result.IndexOf("失败", StringComparison.Ordinal) >= 0) summary = "失败";
                 else if (result.IndexOf("超时", StringComparison.Ordinal) >= 0) summary = "超时";
 
@@ -393,7 +394,8 @@ namespace RogLanFixCtl
                     busy = false;
                     SetButtons(true);
                     note.Text = label + "：" + summary;
-                    note.ForeColor = summary == "成功" ? Color.FromArgb(0, 128, 0) : Color.FromArgb(190, 30, 30);
+                    note.ForeColor = summary == "成功" ? Color.FromArgb(0, 128, 0)
+                        : (summary == "已有修复在进行" ? Color.Gray : Color.FromArgb(190, 30, 30));
                     RefreshAll();
                 });
             });
