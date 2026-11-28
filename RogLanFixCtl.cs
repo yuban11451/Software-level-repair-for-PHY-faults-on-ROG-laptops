@@ -44,6 +44,9 @@ namespace RogLanFixCtl
         private Button btnLogs;
         private Button btnStart;
         private Button btnStop;
+        private CheckBox chkAutoStart;
+        private Button btnUninstall;
+        private bool updatingAuto;
         private System.Windows.Forms.Timer timer;
         private bool busy;
         private volatile bool refreshing;
@@ -102,10 +105,20 @@ namespace RogLanFixCtl
             btnStop = MakeButton("停止服务", 336, 254, 100, 32);
             btnStop.Click += delegate { ServiceAction(false); };
 
+            chkAutoStart = new CheckBox();
+            chkAutoStart.Text = "开机自启";
+            chkAutoStart.Location = new Point(16, 298);
+            chkAutoStart.Size = new Size(110, 22);
+            chkAutoStart.CheckedChanged += delegate { ToggleAutoStart(); };
+            Controls.Add(chkAutoStart);
+
+            btnUninstall = MakeButton("卸载", 416, 292, 88, 32);
+            btnUninstall.Click += delegate { ConfirmUninstall(); };
+
             GroupBox gl = new GroupBox();
             gl.Text = "最近日志";
-            gl.Location = new Point(16, 294);
-            gl.Size = new Size(488, 232);
+            gl.Location = new Point(16, 332);
+            gl.Size = new Size(488, 194);
             Controls.Add(gl);
 
             logBox = new TextBox();
@@ -115,7 +128,7 @@ namespace RogLanFixCtl
             logBox.Font = new Font("Consolas", 8F);
             logBox.BackColor = Color.White;
             logBox.Location = new Point(10, 22);
-            logBox.Size = new Size(468, 200);
+            logBox.Size = new Size(468, 162);
             gl.Controls.Add(logBox);
 
             note = new Label();
@@ -170,6 +183,8 @@ namespace RogLanFixCtl
             btnDiag.Enabled = enabled;
             btnStart.Enabled = enabled;
             btnStop.Enabled = enabled;
+            chkAutoStart.Enabled = enabled;
+            btnUninstall.Enabled = enabled;
         }
 
         private void RefreshAll()
@@ -240,6 +255,81 @@ namespace RogLanFixCtl
             serviceValue.Text = svc;
             serviceValue.ForeColor = svc == "运行中" ? Color.FromArgb(0, 128, 0) : Color.Gray;
             modeValue.Text = svc == "运行中" ? "看门狗自动（断链 4s → L2 → L3）" : "手动（服务未运行）";
+            bool? auto = GetServiceAutoStart();
+            if (auto.HasValue)
+            {
+                updatingAuto = true;
+                chkAutoStart.Checked = auto.Value;
+                updatingAuto = false;
+            }
+        }
+
+        private static bool? GetServiceAutoStart()
+        {
+            try
+            {
+                using (ServiceController sc = new ServiceController(ServiceName))
+                    return sc.StartType == ServiceStartMode.Automatic;
+            }
+            catch { return null; }
+        }
+
+        private void ToggleAutoStart()
+        {
+            if (updatingAuto || busy) return;
+            bool want = chkAutoStart.Checked;
+            busy = true;
+            SetButtons(false);
+            note.ForeColor = Color.Gray;
+            note.Text = want ? "正在启用开机自启…" : "正在关闭开机自启…";
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string msg;
+                try
+                {
+                    if (want)
+                    {
+                        if (GetServiceStatus() == "未安装") msg = RunCapture(FixExe, "--install", 120000).Trim();
+                        else
+                        {
+                            RunCapture("sc.exe", "config " + ServiceName + " start= auto", 15000);
+                            msg = "已设为开机自动启动";
+                        }
+                        RunCapture("schtasks.exe", "/Change /TN RogLanFixTray /ENABLE", 15000);
+                    }
+                    else
+                    {
+                        RunCapture("sc.exe", "config " + ServiceName + " start= demand", 15000);
+                        RunCapture("schtasks.exe", "/Change /TN RogLanFixTray /DISABLE", 15000);
+                        msg = "已关闭开机自启";
+                    }
+                }
+                catch (Exception ex) { msg = ex.Message; }
+                BeginInvoke((MethodInvoker)delegate
+                {
+                    busy = false;
+                    SetButtons(true);
+                    note.Text = msg;
+                    RefreshAll();
+                });
+            });
+        }
+
+        private void ConfirmUninstall()
+        {
+            if (MessageBox.Show(this, "卸载 RogLanFix？\n\n将删除服务、计划任务与开始菜单快捷方式；日志保留在 " + LogDir + "。",
+                "卸载", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            try
+            {
+                string setup = Path.Combine(ExeDir, "RogLanFixSetup.exe");
+                if (File.Exists(setup)) Process.Start(setup, "/uninstall");
+                else Process.Start(FixExe, "--uninstall");
+                note.Text = "已启动卸载";
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "卸载失败: " + ex.Message, "卸载", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         private static string GetServiceStatus()

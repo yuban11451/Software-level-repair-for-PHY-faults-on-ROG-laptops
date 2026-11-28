@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Management;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.ServiceProcess;
 using System.Threading;
@@ -104,7 +105,7 @@ namespace RogLanFix
 
         private static void Usage()
         {
-            Console.WriteLine("RogLanFix v1.1.0  (ROG 网口故障软件缓解，非硬件修复)");
+            Console.WriteLine("RogLanFix v1.2.0  (ROG 网口故障软件缓解，非硬件修复)");
             Console.WriteLine();
             Console.WriteLine("  --fix              检测并执行修复阶梯（链路正常时不做任何事）");
             Console.WriteLine("  --fix --force      链路正常也执行（会短暂断网，用于验证）");
@@ -582,6 +583,27 @@ if ($w -and [string]$w.State -eq 'Off') {
 
         // ---------------- WMI / system helpers ----------------
 
+        [DllImport("kernel32.dll")]
+        private static extern ulong GetTickCount64();
+
+        internal static bool IsBootTime()
+        {
+            try { return GetTickCount64() < 120000UL; } catch { return false; }
+        }
+
+        internal static void BootReset()
+        {
+            Nic nic = GetNic();
+            if (nic == null) { Log("boot reset: no adapter"); return; }
+            if (!nic.Enabled) { Log("boot reset: adapter disabled; skip"); return; }
+            if (WifiConnected) { Log("boot reset: Wi-Fi connected; skip"); return; }
+            RestoreAuto(nic);
+            bool ok = StepL3(nic);
+            RestoreAuto(nic);
+            if (ok) EnsureLease(nic);
+            Log("boot reset: " + (ok ? "L3 SUCCESS" : "L3 FAIL"));
+        }
+
         internal sealed class Nic
         {
             public int Index;
@@ -957,7 +979,15 @@ if ($w -and [string]$w.State -eq 'Off') {
                 {
                     downSince = null;
                     wifiPaused = false;
-                    if (nic != null && nic.LinkUp) bootEpoch = false;
+                    if (nic != null && nic.LinkUp)
+                    {
+                        bootEpoch = false;
+                        if (bootCheck && Program.IsBootTime() && !Program.WifiConnected)
+                        {
+                            Program.Log("boot check: link up, preventive L3 reset");
+                            Program.BootReset();
+                        }
+                    }
                     if (bootCheck) Program.Log(nic == null ? "boot check: no adapter" : "boot check: link up");
                     return;
                 }
