@@ -181,7 +181,7 @@ namespace RogLanFix
                     "$ErrorActionPreference='Stop';" +
                     "$n = Get-NetAdapter -InterfaceIndex " + nic.Index + ";" +
                     "Set-NetAdapterAdvancedProperty -Name $n.Name -RegistryKeyword '*SpeedDuplex' -RegistryValue 4;" +
-                    "Start-Sleep -Milliseconds 500;" +
+                    "Start-Sleep -Milliseconds 300;" +
                     "Set-NetAdapterAdvancedProperty -Name $n.Name -RegistryKeyword '*SpeedDuplex' -RegistryValue 0;";
                 string outp = RunPs(script, 45);
                 if (!string.IsNullOrEmpty(outp)) Log("L2 ps: " + OneLine(outp));
@@ -190,7 +190,7 @@ namespace RogLanFix
             {
                 Log("L2 exception: " + ex.Message);
             }
-            bool ok = WaitLink(6);
+            bool ok = WaitLink(5);
             Login("L2 " + (ok ? "SUCCESS" : "FAIL"));
             return ok;
         }
@@ -210,7 +210,7 @@ namespace RogLanFix
             {
                 Log("L3 exception: " + ex.Message);
             }
-            bool ok = WaitLink(12);
+            bool ok = WaitLink(8);
             Login("L3 " + (ok ? "SUCCESS" : "FAIL"));
             return ok;
         }
@@ -964,6 +964,7 @@ if ($w -and [string]$w.State -eq 'Off') {
 
         private DateTime? downSince;
         private bool bootEpoch = true;
+        private bool wifiPaused;
         private int l2FailStreak;
 
         private void TryRepair(ref DateTime lastAttempt, bool bootCheck)
@@ -981,16 +982,31 @@ if ($w -and [string]$w.State -eq 'Off') {
                 }
 
                 bool wifi = Program.WifiConnected;
+                if (wifi)
+                {
+                    downSince = null;
+                    if (!wifiPaused)
+                    {
+                        Program.Log("watchdog: Wi-Fi connected, repair paused");
+                        wifiPaused = true;
+                    }
+                    return;
+                }
+                if (wifiPaused)
+                {
+                    Program.Log("watchdog: Wi-Fi disconnected, watchdog active");
+                    wifiPaused = false;
+                }
 
                 if (downSince == null)
                 {
                     downSince = DateTime.UtcNow;
-                    Program.Log(bootCheck ? "watchdog: link down (boot check)" : "watchdog: link down, debounce 2s");
+                    Program.Log(bootCheck ? "watchdog: link down (boot check)" : "watchdog: link down, debounce 1s");
                     if (!bootCheck) return;
                 }
 
                 int downSeconds = (int)(DateTime.UtcNow - downSince.Value).TotalSeconds;
-                if (!bootCheck && downSeconds < 2) return;
+                if (!bootCheck && downSeconds < 1) return;
 
                 lastAttempt = DateTime.UtcNow;
                 using (Mutex repairLock = new Mutex(false, @"Global\RogLanFixRepair"))
@@ -1009,7 +1025,6 @@ if ($w -and [string]$w.State -eq 'Off') {
                         int rc = Program.FixWatchdog(preferL3, allowL3, out l2Failed);
                         if (l2Failed) l2FailStreak++; else l2FailStreak = 0;
                         Program.Log("watchdog: rc=" + rc);
-                        if (wifi) Program.RestoreWifi();
                         bootEpoch = false;
                     }
                     finally { repairLock.ReleaseMutex(); }
