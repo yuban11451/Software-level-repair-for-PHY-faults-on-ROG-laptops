@@ -17,9 +17,10 @@ namespace RogLanFixSetup
         private static void Main(string[] args)
         {
             bool uninstall = args.Length > 0 && args[0].Equals("/uninstall", StringComparison.OrdinalIgnoreCase);
+            bool install = args.Length > 0 && args[0].Equals("/install", StringComparison.OrdinalIgnoreCase);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new InstallerForm(uninstall));
+            Application.Run(new InstallerForm(uninstall, install));
         }
     }
 
@@ -32,6 +33,7 @@ namespace RogLanFixSetup
         private static readonly string Ver = Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
 
         private readonly bool autoUninstall;
+        private readonly bool autoInstall;
         private TextBox logBox;
         private Button btnInstall;
         private Button btnUninstall;
@@ -39,9 +41,10 @@ namespace RogLanFixSetup
         private Label status;
         private bool busy;
 
-        public InstallerForm(bool uninstall)
+        public InstallerForm(bool uninstall, bool install)
         {
             autoUninstall = uninstall;
+            autoInstall = install;
             Text = "RogLanFix 安装程序";
             Font = new Font("Microsoft YaHei UI", 9F);
             AutoScaleMode = AutoScaleMode.None;
@@ -92,7 +95,7 @@ namespace RogLanFixSetup
             btnExit.Click += delegate { Close(); };
             Controls.Add(btnExit);
 
-            Shown += delegate { if (autoUninstall) BeginUninstall(); };
+            Shown += delegate { if (autoUninstall) BeginUninstall(); else if (autoInstall) BeginInstall(); };
         }
 
         private void Log(string s)
@@ -129,9 +132,14 @@ namespace RogLanFixSetup
             SetBusy(true);
             ThreadPool.QueueUserWorkItem(delegate
             {
-                try { DoUninstall(); }
+                bool ok = false;
+                try { ok = DoUninstall(); }
                 catch (Exception ex) { Log("错误: " + ex.Message); }
-                finally { SetBusy(false); }
+                finally
+                {
+                    SetBusy(false);
+                    if (ok) { try { BeginInvoke(new Action(Close)); } catch { } }
+                }
             });
         }
 
@@ -151,13 +159,15 @@ namespace RogLanFixSetup
             string[] files = new string[] { "RogLanFix.exe", "RogLanFixCtl.exe", "RogLanFixTray.exe" };
             foreach (string f in files)
             {
-                string src = Path.Combine(srcDir, f);
                 string dst = Path.Combine(TargetDir, f);
+                if (ExtractResource(f, dst)) { Log("释放 " + f); continue; }
+                string src = Path.Combine(srcDir, f);
                 if (File.Exists(src) && !string.Equals(src, dst, StringComparison.OrdinalIgnoreCase))
                 {
                     File.Copy(src, dst, true);
                     Log("复制 " + f);
                 }
+                else Log("缺少 " + f);
             }
             string selfDst = Path.Combine(TargetDir, "RogLanFixSetup.exe");
             if (!string.Equals(SelfPath, selfDst, StringComparison.OrdinalIgnoreCase))
@@ -181,9 +191,9 @@ namespace RogLanFixSetup
             Log("安装完成。");
         }
 
-        private void DoUninstall()
+        private bool DoUninstall()
         {
-            if (!IsAdmin()) { Log("需要管理员权限运行"); return; }
+            if (!IsAdmin()) { Log("需要管理员权限运行"); return false; }
             Log("卸载 " + AppName + " …");
             string fix = Path.Combine(TargetDir, "RogLanFix.exe");
             if (File.Exists(fix)) Log(RunProcess(fix, "--uninstall", 120000).Trim());
@@ -212,6 +222,21 @@ namespace RogLanFixSetup
                 catch (Exception ex) { Log("删除目录失败: " + ex.Message); }
             }
             Log("卸载完成。");
+            return true;
+        }
+
+        private static bool ExtractResource(string name, string dst)
+        {
+            try
+            {
+                using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
+                {
+                    if (s == null) return false;
+                    using (FileStream f = File.Create(dst)) { s.CopyTo(f); }
+                    return true;
+                }
+            }
+            catch { return false; }
         }
 
         private static void StopExisting()
