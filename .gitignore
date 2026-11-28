@@ -1,0 +1,8 @@
+# 本机实验数据与临时文件
+data/
+tmp/
+*.pdb
+*.obj
+*.user
+*.suo
+.vs/
