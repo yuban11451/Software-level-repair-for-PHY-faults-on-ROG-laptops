@@ -304,7 +304,7 @@ namespace RogLanFix
             return 1;
         }
 
-        internal static int FixWatchdog(bool preferL3, bool allowL3, out bool l2Failed)
+        internal static int FixWatchdog(out bool l2Failed)
         {
             l2Failed = false;
             Nic nic = GetNic();
@@ -313,36 +313,14 @@ namespace RogLanFix
             if (nic.LinkUp) return 0;
 
             RestoreAuto(nic);
+            bool l2 = StepL2(nic);
+            l2Failed = !l2;
             bool ok;
-            if (preferL3)
-            {
-                Log("watchdog: L3 first (boot/hard fault)");
-                ok = StepL3(nic);
-                if (!ok)
-                {
-                    Log("watchdog: L3 failed, trying L2");
-                    ok = StepL2(nic);
-                    l2Failed = !ok;
-                }
-            }
+            if (l2) ok = true;
             else
             {
-                bool l2 = StepL2(nic);
-                l2Failed = !l2;
-                if (!l2)
-                {
-                    if (allowL3)
-                    {
-                        Log("watchdog: L2 failed, escalating to L3");
-                        ok = StepL3(nic);
-                    }
-                    else
-                    {
-                        Log("watchdog: L2 failed, L3 skipped (Wi-Fi connected)");
-                        ok = false;
-                    }
-                }
-                else ok = true;
+                Log("watchdog: L2 failed, escalating to L3");
+                ok = StepL3(nic);
             }
             RestoreAuto(nic);
             if (ok)
@@ -351,7 +329,7 @@ namespace RogLanFix
                 Log("watchdog: recovered");
                 return 0;
             }
-            Log("watchdog: " + (preferL3 ? "L3 and L2" : "L2 and L3") + " both failed");
+            Log("watchdog: L2 and L3 both failed");
             return 1;
         }
 
@@ -986,9 +964,7 @@ if ($w -and [string]$w.State -eq 'Off') {
         }
 
         private DateTime? downSince;
-        private bool bootEpoch = true;
         private bool wifiPaused;
-        private int l2FailStreak;
 
         private void TryRepair(ref DateTime lastAttempt, bool bootCheck)
         {
@@ -998,8 +974,6 @@ if ($w -and [string]$w.State -eq 'Off') {
                 if (nic == null || nic.LinkUp)
                 {
                     downSince = null;
-                    l2FailStreak = 0;
-                    if (nic != null && nic.LinkUp) bootEpoch = false;
                     if (bootCheck) Program.Log(nic == null ? "boot check: no adapter" : "boot check: link up");
                     return;
                 }
@@ -1041,14 +1015,10 @@ if ($w -and [string]$w.State -eq 'Off') {
                     }
                     try
                     {
-                        bool preferL3 = bootEpoch || l2FailStreak >= 2;
-                        bool allowL3 = true;
-                        Program.Log("watchdog: repair (down " + downSeconds + "s) " + (preferL3 ? "L3 then L2" : (allowL3 ? "L2 then L3" : "L2 only (Wi-Fi on)")));
+                        Program.Log("watchdog: repair (down " + downSeconds + "s) L2 then L3");
                         bool l2Failed;
-                        int rc = Program.FixWatchdog(preferL3, allowL3, out l2Failed);
-                        if (l2Failed) l2FailStreak++; else l2FailStreak = 0;
+                        int rc = Program.FixWatchdog(out l2Failed);
                         Program.Log("watchdog: rc=" + rc);
-                        bootEpoch = false;
                     }
                     finally { repairLock.ReleaseMutex(); }
                 }
