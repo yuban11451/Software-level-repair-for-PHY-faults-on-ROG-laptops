@@ -181,7 +181,7 @@ namespace RogLanFix
                     "$ErrorActionPreference='Stop';" +
                     "$n = Get-NetAdapter -InterfaceIndex " + nic.Index + ";" +
                     "Set-NetAdapterAdvancedProperty -Name $n.Name -RegistryKeyword '*SpeedDuplex' -RegistryValue 4;" +
-                    "Start-Sleep -Milliseconds 800;" +
+                    "Start-Sleep -Milliseconds 500;" +
                     "Set-NetAdapterAdvancedProperty -Name $n.Name -RegistryKeyword '*SpeedDuplex' -RegistryValue 0;";
                 string outp = RunPs(script, 45);
                 if (!string.IsNullOrEmpty(outp)) Log("L2 ps: " + OneLine(outp));
@@ -190,7 +190,7 @@ namespace RogLanFix
             {
                 Log("L2 exception: " + ex.Message);
             }
-            bool ok = WaitLink(8);
+            bool ok = WaitLink(6);
             Login("L2 " + (ok ? "SUCCESS" : "FAIL"));
             return ok;
         }
@@ -287,7 +287,7 @@ namespace RogLanFix
             return 1;
         }
 
-        internal static int FixWatchdog(bool preferL3, out bool l2Failed)
+        internal static int FixWatchdog(bool preferL3, bool allowL3, out bool l2Failed)
         {
             l2Failed = false;
             Nic nic = GetNic();
@@ -314,8 +314,16 @@ namespace RogLanFix
                 l2Failed = !l2;
                 if (!l2)
                 {
-                    Log("watchdog: L2 failed, escalating to L3");
-                    ok = StepL3(nic);
+                    if (allowL3)
+                    {
+                        Log("watchdog: L2 failed, escalating to L3");
+                        ok = StepL3(nic);
+                    }
+                    else
+                    {
+                        Log("watchdog: L2 failed, L3 skipped (Wi-Fi connected)");
+                        ok = false;
+                    }
                 }
                 else ok = true;
             }
@@ -365,6 +373,12 @@ namespace RogLanFix
             }
             catch { }
             return "";
+        }
+
+        internal static void RestoreWifi()
+        {
+            try { EnsureService("WlanSvc"); } catch (Exception ex) { Log("wifi restore: " + ex.Message); }
+            try { RestoreWifiRadio(); } catch (Exception ex) { Log("wifi restore: " + ex.Message); }
         }
 
         private static void RestoreWifiRadio()
@@ -940,7 +954,7 @@ if ($w -and [string]$w.State -eq 'Off') {
             bool bootCheck = true;
             while (!stopping)
             {
-                if (!bootCheck) Thread.Sleep(2000);
+                if (!bootCheck) Thread.Sleep(1000);
                 if (stopping) break;
                 TryRepair(ref lastAttempt, bootCheck);
                 bootCheck = false;
@@ -950,7 +964,6 @@ if ($w -and [string]$w.State -eq 'Off') {
 
         private DateTime? downSince;
         private bool bootEpoch = true;
-        private bool wifiPaused;
         private int l2FailStreak;
 
         private void TryRepair(ref DateTime lastAttempt, bool bootCheck)
@@ -961,38 +974,23 @@ if ($w -and [string]$w.State -eq 'Off') {
                 if (nic == null || nic.LinkUp)
                 {
                     downSince = null;
-                    wifiPaused = false;
                     l2FailStreak = 0;
                     if (nic != null && nic.LinkUp) bootEpoch = false;
                     if (bootCheck) Program.Log(nic == null ? "boot check: no adapter" : "boot check: link up");
                     return;
                 }
 
-                if (Program.WifiConnected)
-                {
-                    downSince = null;
-                    if (!wifiPaused)
-                    {
-                        Program.Log("watchdog: Wi-Fi connected, repair paused");
-                        wifiPaused = true;
-                    }
-                    return;
-                }
-                if (wifiPaused)
-                {
-                    Program.Log("watchdog: Wi-Fi disconnected, watchdog active");
-                    wifiPaused = false;
-                }
+                bool wifi = Program.WifiConnected;
 
                 if (downSince == null)
                 {
                     downSince = DateTime.UtcNow;
-                    Program.Log(bootCheck ? "watchdog: link down (boot check)" : "watchdog: link down, debounce 4s");
+                    Program.Log(bootCheck ? "watchdog: link down (boot check)" : "watchdog: link down, debounce 2s");
                     if (!bootCheck) return;
                 }
 
                 int downSeconds = (int)(DateTime.UtcNow - downSince.Value).TotalSeconds;
-                if (!bootCheck && downSeconds < 4) return;
+                if (!bootCheck && downSeconds < 2) return;
 
                 lastAttempt = DateTime.UtcNow;
                 using (Mutex repairLock = new Mutex(false, @"Global\RogLanFixRepair"))
@@ -1005,11 +1003,14 @@ if ($w -and [string]$w.State -eq 'Off') {
                     try
                     {
                         bool preferL3 = bootEpoch || l2FailStreak >= 2;
-                        Program.Log("watchdog: repair (down " + downSeconds + "s) " + (preferL3 ? "L3 then L2" : "L2 then L3"));
+                        bool allowL3 = true;
+                        Program.Log("watchdog: repair (down " + downSeconds + "s) " + (preferL3 ? "L3 then L2" : (allowL3 ? "L2 then L3" : "L2 only (Wi-Fi on)")));
                         bool l2Failed;
-                        int rc = Program.FixWatchdog(preferL3, out l2Failed);
+                        int rc = Program.FixWatchdog(preferL3, allowL3, out l2Failed);
                         if (l2Failed) l2FailStreak++; else l2FailStreak = 0;
                         Program.Log("watchdog: rc=" + rc);
+                        if (wifi) Program.RestoreWifi();
+                        bootEpoch = false;
                     }
                     finally { repairLock.ReleaseMutex(); }
                 }
