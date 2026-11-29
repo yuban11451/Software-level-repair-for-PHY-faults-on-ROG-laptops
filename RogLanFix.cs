@@ -148,6 +148,7 @@ namespace RogLanFix
             bool ok = false;
             string step = "";
             if (StepL2(nic)) { ok = true; step = "L2"; }
+            else if (L2OnlyMode()) { Log("L2 only mode: L3/L1 skipped"); }
             else if (DateTime.Now < deadline && StepL3(nic)) { ok = true; step = "L3"; }
             else if (DateTime.Now < deadline && StepL1(nic)) { ok = true; step = "L1"; }
             else if (DateTime.Now >= deadline) { Log("budget exceeded " + budgetSeconds + "s"); Console.WriteLine("超时   : 已用尽 " + budgetSeconds + "s 预算"); }
@@ -304,6 +305,11 @@ namespace RogLanFix
             return 1;
         }
 
+        internal static bool L2OnlyMode()
+        {
+            try { return File.Exists(@"C:\ProgramData\RogLanFix\l2only.flag"); } catch { return false; }
+        }
+
         internal static int FixWatchdog(out bool l2Failed)
         {
             l2Failed = false;
@@ -326,6 +332,11 @@ namespace RogLanFix
             l2Failed = !l2;
             bool ok;
             if (l2) ok = true;
+            else if (L2OnlyMode())
+            {
+                Log("watchdog: L2 only mode, L3 skipped");
+                ok = false;
+            }
             else
             {
                 Log("watchdog: L2 failed, escalating to L3");
@@ -960,7 +971,7 @@ if ($w -and [string]$w.State -eq 'Off') {
 
         private void Loop()
         {
-            Program.Log("service loop start");
+            Program.Log("service loop start" + (Program.L2OnlyMode() ? " (L2 only test mode)" : ""));
             DateTime lastAttempt = DateTime.MinValue;
             bool bootCheck = true;
             while (!stopping)

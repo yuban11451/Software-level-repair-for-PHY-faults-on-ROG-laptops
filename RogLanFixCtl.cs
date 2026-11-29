@@ -255,6 +255,7 @@ namespace RogLanFixCtl
             serviceValue.Text = svc;
             serviceValue.ForeColor = svc == "运行中" ? Color.FromArgb(0, 128, 0) : Color.Gray;
             modeValue.Text = svc == "运行中" ? "看门狗自动（掉线或降速 → L2 → L3；Wi-Fi 连接只暂停掉线修复）" : "手动（服务未运行）";
+            try { if (File.Exists(@"C:\ProgramData\RogLanFix\l2only.flag")) modeValue.Text = "L2 only（测试模式，不升级 L3）"; } catch { }
             bool? auto = GetServiceAutoStart();
             if (auto.HasValue)
             {
