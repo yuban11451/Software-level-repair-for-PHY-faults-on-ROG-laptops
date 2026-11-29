@@ -50,6 +50,10 @@ namespace RogLanFixCtl
         private System.Windows.Forms.Timer timer;
         private bool busy;
         private volatile bool refreshing;
+        private RadioButton rbStandard;
+        private RadioButton rbL2Only;
+        private bool suppressMode;
+        private const string ModeFile = @"C:\ProgramData\RogLanFix\mode.txt";
         private string lastLogTail = "";
 
         public MainForm()
@@ -57,7 +61,7 @@ namespace RogLanFixCtl
             Text = "ROG 网口控制台";
             Font = new Font("Microsoft YaHei UI", 9F);
             AutoScaleMode = AutoScaleMode.None;
-            ClientSize = new Size(520, 566);
+            ClientSize = new Size(520, 660);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -91,33 +95,53 @@ namespace RogLanFixCtl
             MakeCaption(gb, 14, 100, "模式");
             modeValue = MakeValue(gb, 86, 100, 380);
 
-            btnL2 = MakeButton("快速修复（L2）", 16, 212, 130, 34);
+            GroupBox gm = new GroupBox();
+            gm.Text = "修复方案";
+            gm.Location = new Point(16, 204);
+            gm.Size = new Size(488, 56);
+            Controls.Add(gm);
+
+            rbStandard = new RadioButton();
+            rbStandard.Text = "L2 → L3（标准）";
+            rbStandard.Location = new Point(12, 22);
+            rbStandard.Size = new Size(160, 22);
+            rbStandard.CheckedChanged += delegate { OnModeChanged(); };
+            gm.Controls.Add(rbStandard);
+
+            rbL2Only = new RadioButton();
+            rbL2Only.Text = "L2 only（极速）";
+            rbL2Only.Location = new Point(190, 22);
+            rbL2Only.Size = new Size(160, 22);
+            rbL2Only.CheckedChanged += delegate { OnModeChanged(); };
+            gm.Controls.Add(rbL2Only);
+
+            btnL2 = MakeButton("快速修复（L2）", 16, 270, 130, 34);
             btnL2.Click += delegate { RunOp("--fix-l2", "快速修复"); };
-            btnFull = MakeButton("完整修复（L2+L3）", 156, 212, 150, 34);
+            btnFull = MakeButton("完整修复（L2+L3）", 156, 270, 150, 34);
             btnFull.Click += delegate { RunOp("--fix --force", "完整修复"); };
 
-            btnDiag = MakeButton("诊断", 16, 254, 90, 32);
+            btnDiag = MakeButton("诊断", 16, 312, 90, 32);
             btnDiag.Click += delegate { RunOp("--diagnose", "诊断"); };
-            btnLogs = MakeButton("日志目录", 116, 254, 100, 32);
+            btnLogs = MakeButton("日志目录", 116, 312, 100, 32);
             btnLogs.Click += delegate { OpenFolder(LogDir); };
-            btnStart = MakeButton("启动服务", 226, 254, 100, 32);
+            btnStart = MakeButton("启动服务", 226, 312, 100, 32);
             btnStart.Click += delegate { ServiceAction(true); };
-            btnStop = MakeButton("停止服务", 336, 254, 100, 32);
+            btnStop = MakeButton("停止服务", 336, 312, 100, 32);
             btnStop.Click += delegate { ServiceAction(false); };
 
             chkAutoStart = new CheckBox();
             chkAutoStart.Text = "开机自启";
-            chkAutoStart.Location = new Point(16, 298);
+            chkAutoStart.Location = new Point(16, 356);
             chkAutoStart.Size = new Size(110, 22);
             chkAutoStart.CheckedChanged += delegate { ToggleAutoStart(); };
             Controls.Add(chkAutoStart);
 
-            btnUninstall = MakeButton("卸载", 416, 292, 88, 32);
+            btnUninstall = MakeButton("卸载", 416, 352, 88, 32);
             btnUninstall.Click += delegate { ConfirmUninstall(); };
 
             GroupBox gl = new GroupBox();
             gl.Text = "最近日志";
-            gl.Location = new Point(16, 332);
+            gl.Location = new Point(16, 392);
             gl.Size = new Size(488, 194);
             Controls.Add(gl);
 
@@ -134,7 +158,7 @@ namespace RogLanFixCtl
             note = new Label();
             note.Text = "就绪";
             note.ForeColor = Color.Gray;
-            note.Location = new Point(16, 536);
+            note.Location = new Point(16, 630);
             note.Size = new Size(488, 22);
             Controls.Add(note);
 
@@ -254,14 +278,8 @@ namespace RogLanFixCtl
         {
             serviceValue.Text = svc;
             serviceValue.ForeColor = svc == "运行中" ? Color.FromArgb(0, 128, 0) : Color.Gray;
-            modeValue.Text = svc == "运行中" ? "看门狗自动（掉线或降速 → L2 → L3）" : "手动（服务未运行）";
-            try
-            {
-                string mp = @"C:\ProgramData\RogLanFix\mode.txt";
-                if (File.Exists(mp) && File.ReadAllText(mp).Trim().ToLowerInvariant() == "l2")
-                    modeValue.Text = "L2 only（极速：单次重协商，不升级 L3）";
-            }
-            catch { }
+            modeValue.Text = svc == "运行中" ? "看门狗自动" : "手动（服务未运行）";
+            SyncModeRadios();
             bool? auto = GetServiceAutoStart();
             if (auto.HasValue)
             {
@@ -375,6 +393,34 @@ namespace RogLanFixCtl
             logBox.SelectionStart = logBox.TextLength;
             logBox.SelectionLength = 0;
             logBox.ScrollToCaret();
+        }
+
+        private void SyncModeRadios()
+        {
+            if (rbStandard == null || rbL2Only == null) return;
+            try
+            {
+                string v = File.Exists(ModeFile) ? File.ReadAllText(ModeFile).Trim().ToLowerInvariant() : "";
+                suppressMode = true;
+                if (v == "l2") rbL2Only.Checked = true;
+                else rbStandard.Checked = true;
+            }
+            catch { }
+            finally { suppressMode = false; }
+        }
+
+        private void OnModeChanged()
+        {
+            if (suppressMode) return;
+            try
+            {
+                Directory.CreateDirectory(@"C:\ProgramData\RogLanFix");
+                File.WriteAllText(ModeFile, rbL2Only.Checked ? "l2" : "l2l3");
+                note.ForeColor = Color.Gray;
+                note.Text = "修复方案已切换：" + (rbL2Only.Checked ? "L2 only（极速）" : "L2 → L3（标准）");
+                RefreshAll();
+            }
+            catch (Exception ex) { note.Text = "切换失败：" + ex.Message; }
         }
 
         private void RunOp(string args, string label)
