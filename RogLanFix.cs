@@ -305,9 +305,24 @@ namespace RogLanFix
             return 1;
         }
 
+        internal static string ModeValue()
+        {
+            try
+            {
+                string p = @"C:\ProgramData\RogLanFix\mode.txt";
+                if (File.Exists(p))
+                {
+                    string v = File.ReadAllText(p).Trim().ToLowerInvariant();
+                    if (v == "l2") return "l2";
+                }
+            }
+            catch { }
+            return "l2l3";
+        }
+
         internal static bool L2OnlyMode()
         {
-            try { return File.Exists(@"C:\ProgramData\RogLanFix\l2only.flag"); } catch { return false; }
+            return ModeValue() == "l2";
         }
 
         internal static int FixWatchdog(out bool l2Failed)
@@ -316,6 +331,20 @@ namespace RogLanFix
             Nic nic = GetNic();
             if (nic == null) { Log("watchdog: no adapter"); return 2; }
             if (!nic.Enabled) { Log("watchdog: adapter disabled; skip"); return 0; }
+            if (L2OnlyMode())
+            {
+                bool l2only = StepL2(nic);
+                l2Failed = !l2only;
+                if (l2only)
+                {
+                    EnsureLease(nic);
+                    Log("watchdog: recovered (L2 only)");
+                    return 0;
+                }
+                Log("watchdog: L2 only failed");
+                return 1;
+            }
+
             bool restored = RestoreAuto(nic);
             if (restored && WaitLink(4))
             {
@@ -332,11 +361,6 @@ namespace RogLanFix
             l2Failed = !l2;
             bool ok;
             if (l2) ok = true;
-            else if (L2OnlyMode())
-            {
-                Log("watchdog: L2 only mode, L3 skipped");
-                ok = false;
-            }
             else
             {
                 Log("watchdog: L2 failed, escalating to L3");
@@ -971,7 +995,7 @@ if ($w -and [string]$w.State -eq 'Off') {
 
         private void Loop()
         {
-            Program.Log("service loop start" + (Program.L2OnlyMode() ? " (L2 only test mode)" : ""));
+            Program.Log("service loop start (mode=" + Program.ModeValue() + ")");
             DateTime lastAttempt = DateTime.MinValue;
             bool bootCheck = true;
             while (!stopping)
@@ -1038,7 +1062,7 @@ if ($w -and [string]$w.State -eq 'Off') {
                     }
                     try
                     {
-                        Program.Log("watchdog: repair (down " + downSeconds + "s) L2 then L3");
+                        Program.Log("watchdog: repair (down " + downSeconds + "s) " + (Program.L2OnlyMode() ? "L2 only" : "L2 then L3"));
                         bool l2Failed;
                         int rc = Program.FixWatchdog(out l2Failed);
                         Program.Log("watchdog: rc=" + rc);
